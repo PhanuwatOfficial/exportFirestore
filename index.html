@@ -1,0 +1,280 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Export Firestore Collections</title>
+  <style>
+    body { 
+      font-family: Arial, sans-serif; 
+      margin: 40px; 
+      background-color: #f5f5f5;
+    }
+    .container {
+      background: white;
+      padding: 30px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      max-width: 600px;
+    }
+    h1 { color: #333; }
+    button { 
+      padding: 12px 24px; 
+      font-size: 16px;
+      background: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      margin-right: 10px;
+      margin-top: 10px;
+    }
+    button:hover { background: #45a049; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+    #status { 
+      margin-top: 20px; 
+      padding: 15px;
+      border-radius: 4px;
+      display: none;
+    }
+    #status.show { display: block; }
+    #status.success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    #status.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    #status.info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+    #status.loading { background: #e2e3e5; color: #383d41; border: 1px solid #d6d8db; }
+    #collectionsTable {
+      margin-top: 20px;
+      width: 100%;
+      border-collapse: collapse;
+    }
+    #collectionsTable th, #collectionsTable td {
+      border: 1px solid #ddd;
+      padding: 10px;
+      text-align: left;
+    }
+    #collectionsTable th {
+      background-color: #4CAF50;
+      color: white;
+    }
+    #collectionsTable tr:nth-child(even) {
+      background-color: #f9f9f9;
+    }
+    .collection-item {
+      display: inline-block;
+      background: #e7f3fe;
+      padding: 8px 12px;
+      margin: 5px;
+      border-radius: 4px;
+      border-left: 4px solid #2196F3;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🔥 Firestore Export Tool</h1>
+    <p>ดึงข้อมูลจาก Firestore collections ทั้งหมด</p>
+    
+    <div style="background: #fff3cd; padding: 15px; border-radius: 4px; margin: 15px 0; border-left: 4px solid #ffc107;">
+      <strong>⚙️ Configuration:</strong>
+      <div style="margin-top: 10px;">
+        <input type="file" id="configUpload" accept=".json" style="padding: 8px;">
+        <button id="uploadConfigBtn" style="background: #2196F3;">📤 Upload Config</button>
+        <div id="configStatus" style="margin-top: 10px; font-size: 14px;"></div>
+      </div>
+    </div>
+    
+    <div>
+      <button id="autoDetectBtn">🔍 Auto-Detect Collections</button>
+      <button id="exportBtn" disabled>📥 Export All</button>
+    </div>
+    
+    <div id="status"></div>
+    
+    <div id="collectionsDiv" style="display: none; margin-top: 20px;">
+      <h3>Collections Found:</h3>
+      <div id="collectionsList"></div>
+    </div>
+  </div>
+  <script>
+    const API_BASE_URL = 'http://localhost:5000';
+    let detectedCollections = [];
+
+    function showStatus(message, type = 'info') {
+      const status = document.getElementById('status');
+      status.textContent = message;
+      status.className = `show ${type}`;
+      console.log(`[${type.toUpperCase()}] ${message}`);
+    }
+
+    function showConfigStatus(message, type = 'info') {
+      const configStatus = document.getElementById('configStatus');
+      configStatus.textContent = message;
+      configStatus.style.color = type === 'success' ? 'green' : type === 'error' ? 'red' : 'blue';
+    }
+
+    // Load config status on page load
+    async function loadConfigStatus() {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/config/status`);
+        const result = await response.json();
+
+        if (result.configured) {
+          showConfigStatus(`✅ Connected to project: ${result.projectId}`, 'success');
+        } else {
+          showConfigStatus('⚠️ No config loaded. Please upload serviceAccountKey.json', 'error');
+        }
+      } catch (error) {
+        showConfigStatus(`❌ Cannot connect to backend: ${error.message}`, 'error');
+      }
+    }
+
+    // Handle config upload
+    async function uploadConfig() {
+      const fileInput = document.getElementById('configUpload');
+      const file = fileInput.files[0];
+
+      if (!file) {
+        showConfigStatus('❌ Please select a file', 'error');
+        return;
+      }
+
+      if (!file.name.endsWith('.json')) {
+        showConfigStatus('❌ Please select a JSON file', 'error');
+        return;
+      }
+
+      showConfigStatus('📤 Uploading config...', 'info');
+
+      try {
+        const fileContent = await file.text();
+        const configJson = JSON.parse(fileContent);
+
+        const response = await fetch(`${API_BASE_URL}/api/config/upload`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(configJson)
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.error || 'Upload failed');
+        }
+
+        showConfigStatus(`✅ Config updated! Project: ${result.projectId}`, 'success');
+        fileInput.value = ''; // Clear file input
+      } catch (error) {
+        showConfigStatus(`❌ Error: ${error.message}`, 'error');
+        console.error(error);
+      }
+    }
+
+    async function autoDetectCollections() {
+      showStatus('🔍 Connecting to backend...', 'loading');
+      document.getElementById('autoDetectBtn').disabled = true;
+
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/collections`);
+        
+        if (!response.ok) {
+          throw new Error(`Backend returned ${response.status}: ${response.statusText}`);
+        }
+
+        const result = await response.json();
+
+        if (!result.success) {
+          throw new Error(result.error || 'Unknown error from backend');
+        }
+
+        detectedCollections = result.collections;
+
+        if (detectedCollections.length === 0) {
+          showStatus('⚠️ No collections found', 'info');
+          return;
+        }
+
+        // Display collections
+        const collectionsDiv = document.getElementById('collectionsDiv');
+        const collectionsList = document.getElementById('collectionsList');
+        
+        collectionsList.innerHTML = detectedCollections
+          .map(col => `<div class="collection-item">✓ ${col}</div>`)
+          .join('');
+        
+        collectionsDiv.style.display = 'block';
+
+        // Enable export button
+        document.getElementById('exportBtn').disabled = false;
+
+        showStatus(`✅ Found ${detectedCollections.length} collection(s): ${detectedCollections.join(', ')}`, 'success');
+      } catch (error) {
+        showStatus(`❌ Error: ${error.message}`, 'error');
+        detectedCollections = [];
+        document.getElementById('exportBtn').disabled = true;
+        console.error(error);
+      } finally {
+        document.getElementById('autoDetectBtn').disabled = false;
+      }
+    }
+
+    async function exportCollections() {
+      if (detectedCollections.length === 0) {
+        showStatus('❌ No collections to export. Click "Auto-Detect" first.', 'error');
+        return;
+      }
+
+      showStatus(`📥 Exporting ${detectedCollections.length} collection(s)...`, 'loading');
+      document.getElementById('exportBtn').disabled = true;
+
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/export`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            collections: detectedCollections
+          })
+        });
+
+        if (!response.ok) {
+          throw new Error(`Backend returned ${response.status}: ${response.statusText}`);
+        }
+
+        const result = await response.json();
+
+        if (!result.success) {
+          throw new Error(result.error || 'Export failed');
+        }
+
+        // Download as JSON
+        const blob = new Blob([JSON.stringify(result.data, null, 2)], {type: "application/json"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `firestore_export_${new Date().toISOString().split('T')[0]}_${new Date().getTime()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+
+        showStatus(`✅ Export complete! Total: ${result.totalDocs} documents from ${result.collectionsCount} collection(s)`, 'success');
+      } catch (error) {
+        showStatus(`❌ Error: ${error.message}`, 'error');
+        console.error(error);
+      } finally {
+        document.getElementById('exportBtn').disabled = false;
+      }
+    }
+
+    document.getElementById('uploadConfigBtn').onclick = uploadConfig;
+    document.getElementById('exportBtn').onclick = exportCollections;
+    document.getElementById('autoDetectBtn').onclick = autoDetectCollections;
+
+    // Load config status and show initial message
+    window.addEventListener('load', () => {
+      loadConfigStatus();
+    });
+  </script>
+</body>
+</html>
