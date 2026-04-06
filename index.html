@@ -92,7 +92,11 @@
     
     <div id="collectionsDiv" style="display: none; margin-top: 20px;">
       <h3>Collections Found:</h3>
-      <div id="collectionsList"></div>
+      <div id="collectionsList" style="margin-bottom: 15px;"></div>
+      <div style="display: flex; gap: 10px;">
+        <button id="selectAllBtn" style="background: #FF9800;">☑️ Select All</button>
+        <button id="deselectAllBtn" style="background: #FF9800;">☐ Deselect All</button>
+      </div>
     </div>
   </div>
   <script>
@@ -195,12 +199,17 @@
           return;
         }
 
-        // Display collections
+        // Display collections with checkboxes
         const collectionsDiv = document.getElementById('collectionsDiv');
         const collectionsList = document.getElementById('collectionsList');
         
         collectionsList.innerHTML = detectedCollections
-          .map(col => `<div class="collection-item">✓ ${col}</div>`)
+          .map((col, idx) => `
+            <label style="display: block; margin: 8px 0; padding: 8px; background: #f0f0f0; border-radius: 4px; cursor: pointer;">
+              <input type="checkbox" id="collection-${idx}" value="${col}" checked>
+              <span style="margin-left: 8px;">✓ ${col}</span>
+            </label>
+          `)
           .join('');
         
         collectionsDiv.style.display = 'block';
@@ -208,7 +217,7 @@
         // Enable export button
         document.getElementById('exportBtn').disabled = false;
 
-        showStatus(`✅ Found ${detectedCollections.length} collection(s): ${detectedCollections.join(', ')}`, 'success');
+        showStatus(`✅ Found ${detectedCollections.length} collection(s)`, 'success');
       } catch (error) {
         showStatus(`❌ Error: ${error.message}`, 'error');
         detectedCollections = [];
@@ -219,13 +228,35 @@
       }
     }
 
+    function selectAllCollections() {
+      detectedCollections.forEach((col, idx) => {
+        const checkbox = document.getElementById(`collection-${idx}`);
+        if (checkbox) checkbox.checked = true;
+      });
+      showStatus('✅ All collections selected', 'info');
+    }
+
+    function deselectAllCollections() {
+      detectedCollections.forEach((col, idx) => {
+        const checkbox = document.getElementById(`collection-${idx}`);
+        if (checkbox) checkbox.checked = false;
+      });
+      showStatus('✅ All collections deselected', 'info');
+    }
+
     async function exportCollections() {
-      if (detectedCollections.length === 0) {
-        showStatus('❌ No collections to export. Click "Auto-Detect" first.', 'error');
+      // Get only checked collections
+      const selectedCollections = detectedCollections.filter((col, idx) => {
+        const checkbox = document.getElementById(`collection-${idx}`);
+        return checkbox && checkbox.checked;
+      });
+
+      if (selectedCollections.length === 0) {
+        showStatus('❌ Please select at least one collection to export.', 'error');
         return;
       }
 
-      showStatus(`📥 Exporting ${detectedCollections.length} collection(s)...`, 'loading');
+      showStatus(`📥 Exporting ${selectedCollections.length} collection(s)...`, 'loading');
       document.getElementById('exportBtn').disabled = true;
 
       try {
@@ -235,7 +266,7 @@
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
-            collections: detectedCollections
+            collections: selectedCollections
           })
         });
 
@@ -270,6 +301,8 @@
     document.getElementById('uploadConfigBtn').onclick = uploadConfig;
     document.getElementById('exportBtn').onclick = exportCollections;
     document.getElementById('autoDetectBtn').onclick = autoDetectCollections;
+    document.getElementById('selectAllBtn').onclick = selectAllCollections;
+    document.getElementById('deselectAllBtn').onclick = deselectAllCollections;
 
     // Load config status and show initial message
     window.addEventListener('load', () => {
